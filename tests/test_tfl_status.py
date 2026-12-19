@@ -593,3 +593,48 @@ def test_fetch_arrivals_quotes_a_hub_id_and_its_children(monkeypatch):
         "https://api.tfl.gov.uk/StopPoint/HUB%2F..%2Fx",
         f"https://api.tfl.gov.uk/StopPoint/{HOSTILE_QUOTED}/Arrivals",
     ]
+
+
+@pytest.mark.parametrize("bad_id", [".", ".."])
+@pytest.mark.parametrize(
+    "fetch",
+    [
+        lambda bad_id: tfl_status.fetch_line_status([bad_id]),
+        lambda bad_id: tfl_status.fetch_status_for_modes([bad_id]),
+        tfl_status.fetch_arrivals,
+    ],
+    ids=["line_status", "status_for_modes", "arrivals"],
+)
+def test_fetch_returns_none_for_an_invalid_id(monkeypatch, fetch, bad_id):
+    seen_urls = _record_urls(monkeypatch)
+    assert fetch(bad_id) is None
+    assert seen_urls == []
+
+
+def test_fetch_arrivals_returns_none_for_an_invalid_child_id(monkeypatch):
+    seen_urls = []
+
+    def fake_make_tfl_request(url):
+        seen_urls.append(url)
+        if url.endswith("/Arrivals"):
+            return []
+        return {
+            "children": [
+                {"id": "940GZZLUKSX", "modes": ["tube"]},
+                {"id": "..", "modes": ["tube"]},
+            ]
+        }
+
+    monkeypatch.setattr(tfl_status, "make_tfl_request", fake_make_tfl_request)
+    assert tfl_status.fetch_arrivals("HUBKGX") is None
+    assert seen_urls == ["https://api.tfl.gov.uk/StopPoint/HUBKGX"]
+
+
+@pytest.mark.parametrize("bad_id", [".", ".."])
+@pytest.mark.parametrize("field", ["origin", "destination"])
+def test_fetch_journey_rejects_an_invalid_id(monkeypatch, field, bad_id):
+    seen_urls = _record_urls(monkeypatch)
+    locations = {"origin": "1000173", "destination": "51.5,-0.1", field: bad_id}
+    with pytest.raises(ValueError, match="id from find_station"):
+        tfl_status.fetch_journey(**locations)
+    assert seen_urls == []

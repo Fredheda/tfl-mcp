@@ -66,24 +66,42 @@ def make_tfl_request(url: str) -> Any:
     return request_object
 
 
-def _path_segments(values: list[str]) -> str:
-    """Comma-join ids for a URL path, encoding each so it stays one segment.
+def _path_segment(value: str, safe: str = "") -> str:
+    """Encode an id for a URL path, raising ValueError on an invalid one.
 
-    Callers pass ids straight from tool arguments; "/", "?" and "#" in one
-    must not be able to change which TFL endpoint is requested.
+    Ids come straight from tool arguments and must not be able to change
+    which TFL endpoint is requested.
     """
-    return ",".join(quote(value, safe="") for value in values)
+    if value in (".", ".."):
+        raise ValueError("Invalid id: use an id from find_station")
+    return quote(value, safe=safe)
+
+
+def _path_segments(values: list[str]) -> str:
+    return ",".join(_path_segment(value) for value in values)
 
 
 def fetch_line_status(line_ids: list[str]) -> list[dict] | None:
-    """Fetch status for one or more lines in a single batched request."""
-    url = TFL_STATUS_BY_IDS.format(ids=_path_segments(line_ids))
+    """Fetch status for one or more lines in a single batched request.
+
+    None on an invalid id or request failure.
+    """
+    try:
+        url = TFL_STATUS_BY_IDS.format(ids=_path_segments(line_ids))
+    except ValueError:
+        return None
     return make_tfl_request(url)
 
 
 def fetch_status_for_modes(modes: list[str]) -> list[dict] | None:
-    """Fetch status for every line of the given modes in one request."""
-    url = TFL_STATUS_BY_MODE.format(modes=_path_segments(modes))
+    """Fetch status for every line of the given modes in one request.
+
+    None on an invalid mode or request failure.
+    """
+    try:
+        url = TFL_STATUS_BY_MODE.format(modes=_path_segments(modes))
+    except ValueError:
+        return None
     return make_tfl_request(url)
 
 
@@ -175,7 +193,7 @@ def resolve_arrival_stops(stop_id: str) -> list[str] | None:
     """
     if not stop_id.startswith("HUB"):
         return [stop_id]
-    hub = make_tfl_request(TFL_STOP_POINT.format(stop_id=quote(stop_id, safe="")))
+    hub = make_tfl_request(TFL_STOP_POINT.format(stop_id=_path_segment(stop_id)))
     if hub is None:
         return None
     return [
@@ -189,14 +207,19 @@ def fetch_arrivals(stop_id: str) -> list[dict] | None:
     """Fetch every predicted arrival at a station (unsorted, all lines).
 
     Accepts a hub id as well as a plain stop id; a hub is expanded to its
-    child stops and their arrivals merged. None if any request fails.
+    child stops and their arrivals merged. None if any id is invalid or any
+    request fails.
     """
     stop_ids = resolve_arrival_stops(stop_id)
     if stop_ids is None:
         return None
+    try:
+        urls = [TFL_ARRIVALS.format(stop_id=_path_segment(id_)) for id_ in stop_ids]
+    except ValueError:
+        return None
     arrivals: list[dict] = []
-    for child_id in stop_ids:
-        data = make_tfl_request(TFL_ARRIVALS.format(stop_id=quote(child_id, safe="")))
+    for url in urls:
+        data = make_tfl_request(url)
         if data is None:
             return None
         arrivals.extend(data)
@@ -280,13 +303,14 @@ def fetch_journey(
 ) -> dict | None:
     """Fetch journey options between two journey ids or 'lat,lon' points.
 
-    Raises ValueError for bad preference/when input; returns None if the
+    Raises ValueError for a bad id, preference or when; returns None if the
     TFL request itself fails. A free-text place name makes TFL answer with
     a disambiguation list instead of journeys -- see format_journeys.
     """
     params = journey_params(preference, step_free, when, when_is)
     url = TFL_JOURNEY.format(
-        origin=quote(origin, safe=","), destination=quote(destination, safe=",")
+        origin=_path_segment(origin, safe=","),
+        destination=_path_segment(destination, safe=","),
     )
     return make_tfl_request(f"{url}?{urlencode(params, safe=',')}")
 

@@ -46,7 +46,7 @@ scripts/ci-local.sh                                  # all of the above in CI or
 - The Function App's URL is public, and its MCP key is the only gate: `webhookAuthorizationLevel` in `function_app/host.json` stays `System`.
 - The agent's ingress is public and its code checks no token: Container Apps sign-in is the only gate. In `infra/main.bicep`, `platform.enabled` stays `true` and `unauthenticatedClientAction` stays `Return401`.
 - On the agent's Entra app, `appRoleAssignmentRequired` stays `true` (`scripts/setup-agent-auth.sh`): without it any identity in the tenant can get a token.
-- Tool arguments reach TfL URLs only through `quote` or `urlencode`, as in `tfl_status.py`: a raw `/`, `?` or `#` could change which endpoint is called.
+- Tool arguments reach TfL URLs only through `_path_segment` or `urlencode` in `tfl_status.py`, so they cannot change which endpoint is called.
 
 ## Gotchas
 

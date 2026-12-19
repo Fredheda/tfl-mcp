@@ -7,7 +7,7 @@ The fallback when GitHub is unavailable, and the only path for infra and the age
 Infra (first time, or whenever `infra/main.bicep` changes):
 
 ```bash
-./infra/deploy.sh
+./infra/deploy.sh <git-sha>      # the SHA the agent runs; without it the agent moves to :latest
 ```
 
 Code (whenever `tfl_status.py` or `function_app/function_app.py` changes):

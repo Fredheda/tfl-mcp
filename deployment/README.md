@@ -11,7 +11,7 @@ PRs run CI (see [github.md](github.md)); a merge runs nothing. Deploys are manua
 
 | Changed | Run |
 |---|---|
-| `infra/main.bicep` | `./infra/deploy.sh` (add `<git-sha>` to also roll the agent image) |
+| `infra/main.bicep` | `./infra/deploy.sh <git-sha>` with the SHA the agent runs (without it the agent moves to `:latest`) |
 | `tfl_status.py` or `function_app/` | **Deploy functions** workflow ([github.md](github.md)), or `./scripts/deploy-mcp-tools.sh` ([local.md](local.md)) |
 | `tfl_status_agent/` or its system prompt | **Deploy agent** workflow ([github.md](github.md)), or `./scripts/ship.sh` ([local.md](local.md)) |
 | Tools added or changed | Function App first, then the agent |

@@ -81,7 +81,7 @@ PIP_UPLOADED_PRIOR_TO=P14D function_app/.venv/bin/pip install pytest==9.1.1
 cd function_app && .venv/bin/pytest tests -v
 ```
 
-The root `tfl_status.py` is the single source of truth; the Function App's copy and the other repo rules are in `CLAUDE.md`, "Gotchas".
+The root `tfl_status.py` is the single source of truth; the Function App's copy and the other repo rules are in `AGENTS.md`, "Gotchas".
 
 `scripts/ci-local.sh` runs all of the above in the order CI does and stops at the first failure; run it before `gh pr ready`. GitHub Actions runs the same checks on pull requests (drafts run only the light ones); see [deployment/github.md](../deployment/github.md).
 
@@ -99,10 +99,11 @@ gitleaks git . --redact
 - **Cooldown:** `poetry.toml` makes Poetry resolve only releases at least 14 days old, the same window as Dependabot. `poetry install` is not affected: it installs what `poetry.lock` names.
 - **A security fix younger than 14 days** is taken only on the owner's yes for that package and version, with a one-off command and no committed exclusion: `POETRY_SOLVER_MIN_RELEASE_AGE_EXCLUDE=<package> poetry update <package>`.
 - **Exact pins:** Poetry is pinned in `.github/workflows/ci.yml`, `.github/workflows/security.yml` and `tfl_status_agent/Dockerfile` (the image also pins pip, and so do `scripts/compile-function-requirements.sh`, the `function-app-test` job, `scripts/ci-local.sh` and the Checks block above; the guard keeps the first four equal); bump all three Poetry pins together and all pip pins together. GitHub Actions are pinned by commit with the release as a comment; Dependabot updates them.
+- **Dependabot** opens weekly PRs as set in `.github/dependabot.yml`; its alerts and security updates are repo settings.
 - **Function App:** `function_app/requirements.txt` pins every package, direct and transitive, with `==`, and has no hashes on purpose (the Function App's own build installs it). `scripts/compile-function-requirements.sh` regenerates it with pip under the same 14-day window, for Linux and Python 3.13; run it when a direct range or the dependency set should move, then review the diff. Dependabot bumps single pins; `pip check` in CI (`function-app-test`) fails when a pin is missing or a bump breaks another package. The test tool (`pytest`, exact pin, and its helpers) installs under the same window in CI and in `scripts/ci-local.sh`.
 - **Docker images** (both `FROM` lines of `tfl_status_agent/Dockerfile` and the two `docker run` images in `.github/workflows/security.yml`) carry `@sha256:<digest>` after the tag; the digest decides what runs. Dependabot (docker ecosystem) updates the `FROM` digests and ignores Python minor and major updates (the image stays on the Python of `.python-version`; moving up is a deliberate repo-wide migration). The two `docker run` images are not covered by Dependabot: bump them by hand in `security.yml`, in one edit: set the new tag, then its multi-platform index digest (`docker buildx imagetools inspect <image>:<tag> --format '{{.Manifest.Digest}}'`, or a `HEAD` on the registry manifest with `Accept: application/vnd.oci.image.index.v1+json` and the `Docker-Content-Digest` header).
 - `tests/test_supply_chain.py` fails the PR when one of these rules is broken.
 
 ## Changing tools
 
-Deploy the Function App first, then the agent (why: `CLAUDE.md`, "Gotchas"). How: [deployment/README.md](../deployment/README.md).
+Deploy the Function App first, then the agent (why: `AGENTS.md`, "Gotchas"). How: [deployment/README.md](../deployment/README.md).

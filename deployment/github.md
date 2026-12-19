@@ -80,6 +80,6 @@ It creates two managed identities. `id-tfl-agent-gh-build` can push images (AcrP
 - Push rights cannot be scoped per repository (the registry is in legacy permission mode): both agent identities can push to any repository in `acrchatbotfredheda`.
 - There is one app, so there is no mixed-version risk, and a failed update changes nothing.
 - A rollback target must still be in the registry (purged after 30 days, newest 10 kept). Otherwise the button builds it again from its commit.
-- `infra/deploy.sh` defaults its image tag to the local `HEAD`; after a GitHub deploy, pass the deployed SHA.
+- `infra/deploy.sh` defaults its image tag to `latest`, which is the last image built and not always the deployed one: pass the deployed SHA.
 - Each first-time deploy of a commit runs one ACR build, which is billed (the price is not on Microsoft Learn). Check Cost Management after the first few deploys.
 - `scripts/ship.sh` still works as the laptop fallback; see [local.md](local.md).

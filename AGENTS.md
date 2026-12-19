@@ -1,0 +1,86 @@
+# AGENTS.md
+
+London transport tools over the public TfL API, as an MCP server, plus an agent that answers questions with them. The repo, its PRs and its run logs are public.
+
+## Layout
+
+- `tfl_status.py`: all TfL logic. `tfl.py` serves it over stdio, `function_app/` as an Azure Function App.
+- `tfl_status_agent/`: the LangGraph agent, served over A2A. It calls the deployed Function App, also when it runs locally.
+- `infra/` (Bicep), `scripts/` (build, deploy, access), `deployment/` (how to run them).
+
+| Topic | Doc |
+|---|---|
+| Overview | `README.md` |
+| Local setup, environment variables, checks, dependencies | `docs/development.md` |
+| What to deploy after which change | `deployment/README.md` |
+| CI, AI review, deploy workflows, rollback | `deployment/github.md` |
+| Azure resources, access control, first deploy | `deployment/infra.md` |
+| Verify a deployment, approve a caller | `deployment/operations.md` |
+| Credential expiry | `deployment/expirations.md` |
+
+## Commands
+
+```bash
+poetry install
+poetry run python tfl.py                             # local stdio server
+poetry run pytest tests/ -v && poetry run ruff check . && poetry run ruff format --check . && poetry run pyright
+(cd function_app && .venv/bin/pytest tests -v)       # own venv, set up as in docs/development.md, "Checks"
+scripts/ci-local.sh                                  # all of the above in CI order
+```
+
+## Changes production or costs money: only on the owner's yes
+
+- `gh workflow run deploy-functions.yml`, `./scripts/deploy-mcp-tools.sh` and `./scripts/deploy-functions.sh` deploy the Function App. `deploy-mcp-tools.sh` publishes the working tree, committed or not.
+- `gh workflow run deploy-agent.yml` and `./scripts/ship.sh` build and deploy the agent; `./scripts/redeploy.sh` rolls it to an existing image.
+- `./scripts/build-push.sh` runs a billed build in the shared registry and moves `:latest`.
+- `./infra/deploy.sh` changes the Function App, the agent app and its sign-in.
+- `./scripts/setup-agent-auth.sh` and `approve-caller.sh` change who can call the agent.
+- `./scripts/setup-github-deploy.sh` and `setup-github-agent.sh` change deploy identities, GitHub secrets and the `production` environment.
+- `./scripts/setup-acr-purge.sh` locks an image tag and runs a registry task even without `--create`; with it, it schedules permanent deletion of old images.
+- `./scripts/ask_tfl_status_agent.py` makes paid OpenAI calls, also against a local agent.
+- A merge deploys nothing, and every run of the two deploy workflows waits for the owner's approval.
+
+## Security invariants
+
+- Keep emails and Azure tenant, subscription and client ids out of the repo, PR text and logs: all three are public here.
+- The Function App's URL is public, and its MCP key is the only gate: `webhookAuthorizationLevel` in `function_app/host.json` stays `System`.
+- The agent's ingress is public and its code checks no token: Container Apps sign-in is the only gate. In `infra/main.bicep`, `platform.enabled` stays `true` and `unauthenticatedClientAction` stays `Return401`.
+- On the agent's Entra app, `appRoleAssignmentRequired` stays `true` (`scripts/setup-agent-auth.sh`): without it any identity in the tenant can get a token.
+- Tool arguments reach TfL URLs only through `quote` or `urlencode`, as in `tfl_status.py`: a raw `/`, `?` or `#` could change which endpoint is called.
+
+## Gotchas
+
+- Run `./infra/deploy.sh` with the deployed commit's full SHA: without one it moves the agent to `:latest`.
+- `./infra/deploy.sh` only warns when a value is missing in `.env`, then goes on with it empty. Without `AGENT_AAD_CLIENT_ID` the template leaves out the agent's sign-in.
+- After adding or changing tools, deploy the Function App first, then the agent: it loads the tool schemas at startup, and its system prompt is baked into the image.
+- The agent starts without TfL tools when the Function App is unreachable and still reports healthy: look for "Failed to load MCP tools" in its log.
+- The agent must stay at one replica: it keeps tasks and conversations in memory.
+- `function_app/` has its own venv and is never installed through Poetry.
+- `function_app/tfl_status.py` is a git-ignored copy made at deploy time: edit the root `tfl_status.py`.
+- `mcp` stays below 2.0.0, because `langchain-mcp-adapters` requires it.
+- `langchain`, `langgraph`, `langgraph-prebuilt` and `langchain-openai` are pinned exactly and move together, in one PR.
+- `tfl_status_agent/server.py` calls `load_dotenv()` before its other imports, because they read the environment at import time.
+- `scripts/rules/` and the CI job `rules`, which the shared rules name, do not exist here yet.
+
+<!-- shared:start -->
+## Shared rules (identical in every repo; never edit here)
+
+Copied from the owner's template. The `shared-block` rule fails CI when this block differs from it.
+
+- **Ownership:** keep the code maintainable, secure and free of bugs and duplication. Fix tech debt you meet in the files you touch.
+- **Tickets:** work only the ticket assigned to you; one ticket is one PR. `In Progress` from start until merge, `Done` after merge and cleanup.
+- **Jira comments:** 1 or 2 short bullets, only for a decision, a question, a blocker, an approval or review verdict, a PR link, a deploy run id, what shipped, or where you stopped mid-work. Start with your agent name, such as `[Claude Coding Agent]` or `[Devin Coding Agent]`. Detail goes in the PR or spec.
+- **Questions for the owner:** one exact question on the ticket; keep working on what does not depend on it.
+- **Git:** work on a feature branch. Never push to `main`, force-push, rebase or reset a shared branch, or delete a branch you did not create. Commit messages: 2 lines at most, no trailer. PR titles and descriptions never mention Claude Code or link a session.
+- **Merging:** workers never merge, approve or review. Hand over the PR URL and wait.
+- **PR size:** at most 25 changed files and 5000 changed lines (lockfiles, fixtures, generated files and `docs/` excluded). Only the owner sets the label `size-override`.
+- **PR flow:** open a draft, run `scripts/ci-local.sh` until it passes, then wait for CI, the security checks and the automated review, and fix or answer every comment. A visible change carries a screenshot or short video when you cannot offer a local run.
+- **Tests first:** run each behaviour's failing test before the code. Each test must catch a bug no other test catches; remove one that does not. Prove a removal once in the PR description, not with a test. Tests that something is refused stay.
+- **Comments in code:** the default is none. Keep one only for a reason the code cannot show (a constraint, a security reason, a workaround with its source). In every file you edit, delete the others and redundant tests, in a separate commit. If a file's comment count grows, the PR description needs a line `Comments: <path>: <reason>`.
+- **Specs and plans:** a non-trivial ticket has a spec in `docs/specs/` and a plan in `docs/plans/` (`YYYY-MM-DD-slug.md`, same slug), merged as a docs-only PR before the code. Never move a merged one; the code PR sets `Status: done (PR #n)` in its header.
+- **Nothing sensitive in the repo:** no secret, key or `.env` file, here or on a ticket. No Azure resource, subscription, tenant or client id, non-public host or open weakness; those go on the ticket only.
+- **Dependencies:** only the repo's package manager, inside the repo. Never relax the 14-day release cooldown.
+- **Deploys and cloud changes:** only on the owner's explicit yes for that one run. Never approve a waiting deployment.
+- **Machine-checked rules:** `scripts/rules/run.sh` runs them, locally and in CI. Fix what a rule reports; never bypass or weaken it.
+- **Docs:** every PR updates the docs it makes untrue. Edit `AGENTS.md`; `CLAUDE.md` only imports it.
+<!-- shared:end -->

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Provision (or update) the Function App from infra/main.bicep. Idempotent
-# -- safe to re-run any time infra changes.
+# Provision (or update) the Function App and the agent from infra/main.bicep.
+# Idempotent.
 #
-# Usage: ./infra/deploy.sh
+# Usage: ./infra/deploy.sh [git-sha]   (the agent image's full commit SHA;
+# without it the agent moves to :latest)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

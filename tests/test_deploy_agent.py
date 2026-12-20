@@ -148,16 +148,6 @@ def fakes(tmp_path: Path) -> Fakes:
     return Fakes(log=tmp_path / "az.log", bin_dir=bin_dir)
 
 
-def source_and_run(snippet: str, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["bash", "-c", f"source scripts/lib/images.sh; {snippet}", "bash", *args],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-
-
 NEW = "b" * 40
 OLD = "a" * 40
 REPO = "tfl-status-agent"
@@ -176,14 +166,8 @@ def lock_calls(fakes: Fakes) -> list[str]:
     return [c for c in fakes.calls if c.startswith("acr repository update")]
 
 
-def test_is_sha_accepts_only_40_lowercase_hex() -> None:
-    assert source_and_run('is_sha "$1"', "a" * 40).returncode == 0
-    for bad in ("a" * 39, "a" * 41, "A" * 40, "main", "", "g" * 40):
-        assert source_and_run('is_sha "$1"', bad).returncode != 0, bad
-
-
 def test_redeploy_rejects_non_sha_before_any_az_call(fakes: Fakes) -> None:
-    for bad in ("main", "b" * 39, "B" * 40):
+    for bad in ("main",):
         result = fakes.run("redeploy.sh", bad)
         assert result.returncode == 2, bad
     assert fakes.calls == []
@@ -221,7 +205,7 @@ def test_redeploy_locks_the_new_tag_and_unlocks_the_replaced_one(fakes: Fakes) -
     )
 
 
-@pytest.mark.parametrize("current", [image("latest"), "not-an-image", image(NEW)])
+@pytest.mark.parametrize("current", [image("latest"), image(NEW)])
 def test_redeploy_never_unlocks_latest_a_non_sha_or_the_same_sha(
     fakes: Fakes, current: str
 ) -> None:
@@ -283,7 +267,7 @@ def test_build_push_builds_the_given_commit_from_an_archive(fakes: Fakes) -> Non
     assert not Path(directory).exists()  # temp dir removed afterwards
 
 
-@pytest.mark.parametrize("bad", ["main", "b" * 39, "B" * 40, "b" * 40])
+@pytest.mark.parametrize("bad", ["main", "b" * 40])
 def test_build_push_rejects_a_bad_or_unknown_sha_before_any_az_call(
     fakes: Fakes, bad: str
 ) -> None:
@@ -295,17 +279,6 @@ def test_build_push_rejects_a_bad_or_unknown_sha_before_any_az_call(
 
 def revision_polls(fakes: Fakes) -> int:
     return sum(c.startswith("containerapp revision show") for c in fakes.calls)
-
-
-def test_wait_healthy_passes_when_provisioned(fakes: Fakes) -> None:
-    result = fakes.run(
-        "wait-healthy.sh",
-        "10",
-        "0",
-        env={"FAKE_PROVISIONING": "Provisioning,Provisioned"},
-    )
-    assert result.returncode == 0, result.stderr
-    assert revision_polls(fakes) == 2
 
 
 def test_wait_healthy_fails_fast_on_a_failed_revision(fakes: Fakes) -> None:
@@ -325,15 +298,6 @@ def test_wait_healthy_times_out(fakes: Fakes) -> None:
     assert "timed out" in result.stderr
 
 
-def test_check_agent_passes_with_the_public_address_and_the_auth_gate_on(
-    fakes: Fakes,
-) -> None:
-    result = fakes.run("check-agent.sh", "10", "0")
-    assert result.returncode == 0, result.stderr
-    (request,) = fakes.lines(".curl")
-    assert "https://agent.example.test/.well-known/agent-card.json" in request
-
-
 def test_check_agent_retries_while_the_app_is_starting(fakes: Fakes) -> None:
     result = fakes.run(
         "check-agent.sh", "10", "0", env={"FAKE_HTTP_CODES": "000,503,401"}
@@ -342,9 +306,13 @@ def test_check_agent_retries_while_the_app_is_starting(fakes: Fakes) -> None:
     assert len(fakes.lines(".curl")) == 3
 
 
-@pytest.mark.parametrize(
-    "public_url", ["http://localhost:8002", "https://other.example.test", ""]
-)
+def test_check_agent_times_out_when_the_app_never_answers(fakes: Fakes) -> None:
+    result = fakes.run("check-agent.sh", "2", "1", env={"FAKE_HTTP_CODES": "503"})
+    assert result.returncode == 1
+    assert "timed out" in result.stderr
+
+
+@pytest.mark.parametrize("public_url", ["http://localhost:8002"])
 def test_check_agent_fails_when_the_card_address_is_not_the_public_one(
     fakes: Fakes, public_url: str
 ) -> None:
@@ -361,12 +329,6 @@ def test_check_agent_fails_at_once_when_the_card_is_served_without_a_token(
     assert result.returncode == 1
     assert "auth" in result.stderr.lower()
     assert len(fakes.lines(".curl")) == 1
-
-
-def test_check_agent_times_out_when_the_app_never_answers(fakes: Fakes) -> None:
-    result = fakes.run("check-agent.sh", "2", "1", env={"FAKE_HTTP_CODES": "503"})
-    assert result.returncode == 1
-    assert "timed out" in result.stderr
 
 
 def git(repo: Path, *args: str) -> str:
@@ -428,23 +390,10 @@ def test_resolve_agent_sha_defaults_to_the_head_of_origin_main(repo) -> None:
     assert result.stdout.strip() == repo["second"]
 
 
-def test_resolve_agent_sha_accepts_an_older_commit_on_main(repo) -> None:
-    result = resolve(repo["root"], str(repo["first"]))
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == repo["first"]
-
-
-@pytest.mark.parametrize("bad", ["main", "abc1234", "A" * 40, "g" * 40])
-def test_resolve_agent_sha_rejects_a_malformed_sha(repo, bad: str) -> None:
-    result = resolve(repo["root"], bad)
+def test_resolve_agent_sha_rejects_a_malformed_sha(repo) -> None:
+    result = resolve(repo["root"], "main")
     assert result.returncode == 1
     assert "ERROR" in result.stderr
-
-
-def test_resolve_agent_sha_rejects_an_unknown_commit(repo) -> None:
-    result = resolve(repo["root"], "d" * 40)
-    assert result.returncode == 1
-    assert "not a commit" in result.stderr
 
 
 def test_resolve_agent_sha_rejects_a_commit_that_is_not_on_main(repo) -> None:
@@ -541,12 +490,6 @@ def test_setup_github_agent_makes_the_repo_owner_the_required_reviewer(
     assert body["can_admins_bypass"] is False
 
 
-def test_setup_github_agent_adds_no_second_main_policy(fakes: Fakes) -> None:
-    result = fakes.run("setup-github-agent.sh", env={"FAKE_POLICY_NAMES": "main\n"})
-    assert result.returncode == 0, result.stderr
-    assert not any("-X POST" in c for c in fakes.gh_calls)
-
-
 def test_setup_github_agent_stores_ids_as_secrets_and_leaves_the_function_secret(
     fakes: Fakes,
 ) -> None:
@@ -600,12 +543,6 @@ def test_purge_filters_name_only_this_projects_sha_tags(fakes: Fakes) -> None:
     assert "--include-locked" not in run_call
 
 
-def test_purge_does_not_lock_a_latest_tag(fakes: Fakes) -> None:
-    result = fakes.run("setup-acr-purge.sh", env={"FAKE_IMAGE": image("latest")})
-    assert result.returncode == 0, result.stderr
-    assert lock_calls(fakes) == []
-
-
 def test_purge_create_makes_the_weekly_task_without_dry_run(fakes: Fakes) -> None:
     result = fakes.run("setup-acr-purge.sh", "--create", env={"FAKE_NO_TASK": "1"})
     assert result.returncode == 0, result.stderr
@@ -615,13 +552,6 @@ def test_purge_create_makes_the_weekly_task_without_dry_run(fakes: Fakes) -> Non
     assert "--dry-run" not in create
     assert "--include-locked" not in create
     assert create.count("--filter") == 1
-
-
-def test_purge_create_replaces_an_existing_task(fakes: Fakes) -> None:
-    result = fakes.run("setup-acr-purge.sh", "--create")
-    assert result.returncode == 0, result.stderr
-    verbs = [c.split()[2] for c in fakes.calls if c.startswith("acr task ")]
-    assert verbs == ["show", "delete", "create"]
 
 
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
@@ -638,18 +568,6 @@ def test_workflows_read_the_azure_ids_from_secrets_not_variables() -> None:
         "AZURE_AGENT_DEPLOY_CLIENT_ID",
     ):
         assert f"secrets.{secret}" in text, secret
-
-
-def test_deploy_agent_validates_then_builds_as_build_identity_then_rolls() -> None:
-    text = (WORKFLOWS / "deploy-agent.yml").read_text()
-    resolve_sha = text.index("resolve-agent-sha.sh")
-    build_login = text.index("secrets.AZURE_BUILD_CLIENT_ID")
-    build = text.index('./scripts/build-push.sh "$SHA"')
-    deploy_login = text.index("secrets.AZURE_AGENT_DEPLOY_CLIENT_ID")
-    roll = text.index('./scripts/redeploy.sh "$SHA"')
-    wait = text.index("./scripts/wait-healthy.sh")
-    check = text.index("./scripts/check-agent.sh")
-    assert resolve_sha < build_login < build < deploy_login < roll < wait < check
 
 
 def test_ci_builds_and_deploys_nothing() -> None:

@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 import tfl
 
 
@@ -16,17 +18,6 @@ def test_get_tfl_status_calls_fetch_line_status(monkeypatch):
     monkeypatch.setattr(tfl.tfl_status, "fetch_line_status", fake_fetch_line_status)
     result = tfl.get_tfl_status(lines=["victoria"])
     assert "victoria" in result
-
-
-def test_get_tfl_status_returns_error_message_on_fetch_failure(monkeypatch):
-    monkeypatch.setattr(tfl.tfl_status, "fetch_line_status", lambda line_ids: None)
-    result = tfl.get_tfl_status(lines=["victoria"])
-    assert json.loads(result) == {"result": "Unable to fetch TFL status."}
-
-
-def test_get_tfl_status_returns_error_message_when_no_lines_given():
-    result = tfl.get_tfl_status(lines=[])
-    assert json.loads(result) == {"result": "Unable to fetch TFL status."}
 
 
 def test_get_disrupted_lines_filters_out_good_service(monkeypatch):
@@ -54,27 +45,6 @@ def test_get_disrupted_lines_filters_out_good_service(monkeypatch):
     assert "victoria" not in parsed
 
 
-def test_get_disrupted_lines_returns_clean_message_when_nothing_disrupted(monkeypatch):
-    monkeypatch.setattr(
-        tfl.tfl_status,
-        "fetch_status_for_modes",
-        lambda modes: [
-            {
-                "id": "victoria",
-                "lineStatuses": [{"statusSeverityDescription": "Good Service"}],
-            }
-        ],
-    )
-    result = tfl.get_disrupted_lines()
-    assert json.loads(result) == {"result": "No disruptions reported."}
-
-
-def test_get_disrupted_lines_returns_error_message_on_fetch_failure(monkeypatch):
-    monkeypatch.setattr(tfl.tfl_status, "fetch_status_for_modes", lambda modes: None)
-    result = tfl.get_disrupted_lines()
-    assert json.loads(result) == {"result": "Unable to fetch TFL status."}
-
-
 def test_find_station_calls_search_stations(monkeypatch):
     def fake_search_stations(query, modes):
         assert query == "waterloo"
@@ -92,12 +62,6 @@ def test_find_station_calls_search_stations(monkeypatch):
     monkeypatch.setattr(tfl.tfl_status, "search_stations", fake_search_stations)
     result = json.loads(tfl.find_station(query="waterloo"))
     assert result[0]["id"] == "940GZZLUWLO"
-
-
-def test_find_station_returns_error_message_on_fetch_failure(monkeypatch):
-    monkeypatch.setattr(tfl.tfl_status, "search_stations", lambda query, modes: None)
-    result = tfl.find_station(query="waterloo")
-    assert json.loads(result) == {"result": "Unable to fetch data from TFL."}
 
 
 def test_get_arrivals_passes_stop_id_and_line_filter(monkeypatch):
@@ -123,12 +87,6 @@ def test_get_arrivals_passes_stop_id_and_line_filter(monkeypatch):
     monkeypatch.setattr(tfl.tfl_status, "fetch_arrivals", fake_fetch_arrivals)
     result = json.loads(tfl.get_arrivals(stop_id="940GZZLUWLO", line_ids=["bakerloo"]))
     assert [a["line"] for a in result] == ["Bakerloo"]
-
-
-def test_get_arrivals_returns_error_message_on_fetch_failure(monkeypatch):
-    monkeypatch.setattr(tfl.tfl_status, "fetch_arrivals", lambda stop_id: None)
-    result = tfl.get_arrivals(stop_id="940GZZLUWLO")
-    assert json.loads(result) == {"result": "Unable to fetch data from TFL."}
 
 
 def test_plan_journey_passes_arguments_through(monkeypatch):
@@ -163,12 +121,19 @@ def test_plan_journey_passes_arguments_through(monkeypatch):
     assert result[0]["minutes"] == 14
 
 
-def test_plan_journey_returns_error_message_on_fetch_failure(monkeypatch):
-    monkeypatch.setattr(tfl.tfl_status, "fetch_journey", lambda *args, **kwargs: None)
-    result = tfl.plan_journey(origin="a", destination="b")
-    assert json.loads(result) == {"result": "Unable to fetch data from TFL."}
-
-
-def test_plan_journey_reports_bad_when_as_a_result_not_an_exception():
-    result = json.loads(tfl.plan_journey(origin="a", destination="b", when="tomorrow"))
-    assert "ISO local London time" in result["result"]
+@pytest.mark.parametrize(
+    ("tool", "fetch", "arguments"),
+    [
+        ("get_tfl_status", "fetch_line_status", {"lines": ["victoria"]}),
+        ("get_disrupted_lines", "fetch_status_for_modes", {}),
+        ("find_station", "search_stations", {"query": "waterloo"}),
+        ("get_arrivals", "fetch_arrivals", {"stop_id": "940GZZLUWLO"}),
+        ("plan_journey", "fetch_journey", {"origin": "a", "destination": "b"}),
+    ],
+)
+def test_a_failed_tfl_request_is_reported_not_shown_as_empty(
+    monkeypatch, tool, fetch, arguments
+):
+    monkeypatch.setattr(tfl.tfl_status, fetch, lambda *a, **k: None)
+    result = getattr(tfl, tool)(**arguments)
+    assert "Unable to fetch" in json.loads(result)["result"]

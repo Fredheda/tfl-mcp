@@ -290,6 +290,14 @@ def test_fetch_journey_builds_url_from_ids_and_params(monkeypatch):
     }
 
 
+def test_fetch_status_for_modes_quotes_each_mode(monkeypatch):
+    seen_urls = _record_urls(monkeypatch)
+    tfl_status.fetch_status_for_modes(["tube", HOSTILE])
+    assert seen_urls == [
+        f"https://api.tfl.gov.uk/Line/Mode/tube,{HOSTILE_QUOTED}/Status"
+    ]
+
+
 def test_fetch_journey_quotes_hostile_ids(monkeypatch):
     seen_urls = []
     monkeypatch.setattr(

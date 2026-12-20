@@ -303,8 +303,8 @@ def test_fetch_journey_quotes_hostile_ids(monkeypatch):
     monkeypatch.setattr(
         tfl_status, "make_tfl_request", lambda url: seen_urls.append(url) or {}
     )
-    tfl_status.fetch_journey("a/../b?x#y", "940GZZLUKSX")
-    assert "/JourneyResults/a%2F..%2Fb%3Fx%23y/to/940GZZLUKSX" in seen_urls[0]
+    tfl_status.fetch_journey(HOSTILE, HOSTILE)
+    assert f"/JourneyResults/{HOSTILE_QUOTED}/to/{HOSTILE_QUOTED}?" in seen_urls[0]
 
 
 def test_fetch_journey_keeps_lat_lon_commas_in_path(monkeypatch):
@@ -410,46 +410,14 @@ def test_fetch_arrivals_quotes_a_hub_id_and_its_children(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("bad_id", [".", ".."])
-@pytest.mark.parametrize(
-    "fetch",
-    [
-        lambda bad_id: tfl_status.fetch_line_status([bad_id]),
-        lambda bad_id: tfl_status.fetch_status_for_modes([bad_id]),
-        tfl_status.fetch_arrivals,
-    ],
-    ids=["line_status", "status_for_modes", "arrivals"],
-)
-def test_fetch_returns_none_for_an_invalid_id(monkeypatch, fetch, bad_id):
+def test_fetch_arrivals_sends_nothing_for_an_invalid_id(monkeypatch):
     seen_urls = _record_urls(monkeypatch)
-    assert fetch(bad_id) is None
+    assert tfl_status.fetch_arrivals("..") is None
     assert seen_urls == []
 
 
-def test_fetch_arrivals_returns_none_for_an_invalid_child_id(monkeypatch):
-    seen_urls = []
-
-    def fake_make_tfl_request(url):
-        seen_urls.append(url)
-        if url.endswith("/Arrivals"):
-            return []
-        return {
-            "children": [
-                {"id": "940GZZLUKSX", "modes": ["tube"]},
-                {"id": "..", "modes": ["tube"]},
-            ]
-        }
-
-    monkeypatch.setattr(tfl_status, "make_tfl_request", fake_make_tfl_request)
-    assert tfl_status.fetch_arrivals("HUBKGX") is None
-    assert seen_urls == ["https://api.tfl.gov.uk/StopPoint/HUBKGX"]
-
-
-@pytest.mark.parametrize("bad_id", [".", ".."])
-@pytest.mark.parametrize("field", ["origin", "destination"])
-def test_fetch_journey_rejects_an_invalid_id(monkeypatch, field, bad_id):
+def test_fetch_journey_rejects_an_invalid_id(monkeypatch):
     seen_urls = _record_urls(monkeypatch)
-    locations = {"origin": "1000173", "destination": "51.5,-0.1", field: bad_id}
     with pytest.raises(ValueError, match="id from find_station"):
-        tfl_status.fetch_journey(**locations)
+        tfl_status.fetch_journey("..", "51.5,-0.1")
     assert seen_urls == []

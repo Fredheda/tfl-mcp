@@ -102,13 +102,29 @@ jobs:
             into one PR per concern and name the split. Otherwise say so in
             one line ("Size: OK, <n> files, <n> lines").
 
-            Tests check (every PR, advisory). If the PR changes behavior in
-            code, check that tests for that behavior are in the same PR, and
-            from the commit order that they look written before or with the
-            code. Flag a behavior change with no test, and a test that only
-            repeats coverage another test already has. Docs-only or
-            config-only PRs need no tests; say so in one line ("Tests: n/a").
-            Otherwise say so in one line ("Tests: OK").
+            **Test check (every PR).** The bar for a test is high and the
+            default is no test: see "Test value" and "No test for" in
+            AGENTS.md. Put every test function and every row of bad inputs
+            the PR adds or changes through three questions: which realistic
+            mistake in the product code makes it fail; what harm follows (a
+            user gets a wrong result or is stuck, data is lost or changed,
+            private data is exposed, money is spent, an access right goes
+            wrong); which other test, type check, lint rule or build fails
+            for that same mistake. Report as a finding, with file and line
+            and "remove" or "merge into <test>", every test without such a
+            mistake, without such a harm, or with another catcher. Name the
+            other test only after you opened it and walked the mistake
+            through it. "Core", "contract", "cheap" and "more coverage" are
+            not harms.
+            Never report the only catcher of: another person's data seen or
+            changed; saved data lost, half saved, revived, or changed after
+            the user was told it failed; a delete or edit that touches more
+            than its target; a repeated paid call; a missing sign-in. Rare
+            or timing-dependent is no reason there.
+            Report old tests that the PR makes redundant in the files it
+            touches. Ask for a new test only when the PR leaves one of the
+            harms in that list uncaught. If nothing is wrong, say so in one
+            line ("Tests: ok, N added, all needed" or "Tests: none added").
 
             Report only issues you are confident about, with file and line.
             If you find no security issues, say "No security issues found."

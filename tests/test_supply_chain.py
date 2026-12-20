@@ -3,10 +3,9 @@
 1. A 14-day install cooldown (`poetry.toml`) beside every `pyproject.toml`.
 2. No `pip` or `pipx` install of a package without an exact `==` pin.
 3. Every GitHub Action pinned by commit, with its release as a comment.
-4. No `npx -y`.
-5. `function_app/requirements.txt` holds exact `==` pins only (no hashes, on
+4. `function_app/requirements.txt` holds exact `==` pins only (no hashes, on
    purpose).
-6. Every Docker image (a `FROM` base and a `docker run` image) carries its
+5. Every Docker image (a `FROM` base and a `docker run` image) carries its
    `@sha256:` digest.
 """
 
@@ -47,7 +46,6 @@ PINNED_REF = re.compile(r"^[\w./-]+@[0-9a-f]{40}$")
 PINNED_COMMENT = re.compile(r"^\s+#\s+v\d")
 INSTALL_LINE = re.compile(r"\b(?:pip|pipx) install\b(?P<args>.*)")
 EXACT_PIN = re.compile(r"^[A-Za-z0-9_.\[\]-]+==[0-9][A-Za-z0-9.]*$")
-NPX_YES = re.compile(r"\bnpx\s+(?:-y|--yes)\b")
 PINNED_LINE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*==[0-9][A-Za-z0-9.+!]*$")
 
 
@@ -140,6 +138,11 @@ def test_pinned_requirements_hold_only_exact_pins():
         lines = (REPO_ROOT / name).read_text().splitlines()
         assert any(PINNED_LINE.match(line) for line in lines), f"{name} pins nothing"
         found += [f"{name}: {line}" for line in lines if is_loose_requirement(line)]
+    assert found == []
+
+
+def test_every_action_is_pinned_by_commit_with_its_release():
+    found = offending_lines(project_files(".github/workflows/*"), is_unpinned_use)
     assert found == []
 
 

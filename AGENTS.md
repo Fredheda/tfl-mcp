@@ -92,7 +92,8 @@ Conventions:
 - **PR flow:** open a draft, run `scripts/ci-local.sh` until it passes, then wait for CI, the security checks and the automated review. Fix or answer every comment.
 - **Visible changes:** add a screenshot or short video when you cannot offer a local run.
 - **Tests first:** run each behaviour's failing test before the code. Unit tests for logic, offline tests at seams, one browser test per user-visible flow.
-- **Test value:** each test must catch a bug no other test catches; remove one that does not. Tests that something is refused stay.
+- **Test value:** a test stays only if a realistic mistake would otherwise reach a user, lose data, expose private data or cost money, and no other test, lint, type check or build catches it. Remove the rest.
+- **No test for:** the wording of a settings file, colours, labels or layout, rare timing, a helper already covered through its route or page. One test per refusal rule, not one per bad input.
 - **Removals:** prove one once in the PR description, not with a test.
 - **Comments in code:** the default is none. Keep one only for a reason the code cannot show: a constraint, a security reason, a workaround with its source.
 - **Cleanup:** in every file you edit, delete the other comments and redundant tests, in a separate commit. If a file's comment count grows, add `Comments: <path>: <reason>` to the PR description.

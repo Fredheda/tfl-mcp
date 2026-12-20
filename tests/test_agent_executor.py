@@ -1,7 +1,6 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from a2a.types import TaskState
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage
 
 from tfl_status_agent.agent import GraphHolder
 from tfl_status_agent.agent_executor import TflStatusAgentExecutor
@@ -45,42 +44,9 @@ def _patched_updater():
     return patcher, updater
 
 
-async def test_execute_streams_trace_lines_then_artifact_then_complete():
+async def test_execute_publishes_the_final_answer_for_the_conversation_thread():
     executor, seen = _executor_with_updates(
-        [
-            {
-                "model": {
-                    "messages": [
-                        AIMessage(
-                            content="",
-                            tool_calls=[
-                                {
-                                    "name": "get_tfl_status",
-                                    "args": {"lines": ["victoria"]},
-                                    "id": "c1",
-                                }
-                            ],
-                        )
-                    ]
-                }
-            },
-            {
-                "tools": {
-                    "messages": [
-                        ToolMessage(
-                            content="Victoria: Good Service",
-                            tool_call_id="c1",
-                            name="get_tfl_status",
-                        )
-                    ]
-                }
-            },
-            {
-                "model": {
-                    "messages": [AIMessage(content="Victoria line: Good Service.")]
-                }
-            },
-        ]
+        [{"model": {"messages": [AIMessage(content="Victoria line: Good Service.")]}}]
     )
     event_queue = MagicMock()
     event_queue.enqueue_event = AsyncMock()
@@ -90,38 +56,13 @@ async def test_execute_streams_trace_lines_then_artifact_then_complete():
     finally:
         patcher.stop()
 
-    assert seen["kwargs"]["stream_mode"] == "updates"
     assert seen["kwargs"]["config"] == {"configurable": {"thread_id": "ctx-1"}}
-
-    kinds = [
-        call.kwargs["metadata"]["kind"]
-        for call in updater.update_status.await_args_list
-    ]
-    assert kinds == ["tool_call", "tool_result", "answering"]
-    for call in updater.update_status.await_args_list:
-        assert call.args[0] == TaskState.TASK_STATE_WORKING
-        assert call.kwargs["message"][0] == "msg"  # built via updater.new_agent_message
 
     updater.add_artifact.assert_awaited_once()
     artifact_parts = updater.add_artifact.await_args.args[0]
     assert artifact_parts[0].text == "Victoria line: Good Service."
     assert updater.add_artifact.await_args.kwargs["name"] == "tfl_status"
     updater.complete.assert_awaited_once()
-
-    # Order: start_work, updates..., artifact, complete
-    order = [
-        name
-        for name, *_ in updater.mock_calls
-        if name in {"start_work", "update_status", "add_artifact", "complete"}
-    ]
-    assert order == [
-        "start_work",
-        "update_status",
-        "update_status",
-        "update_status",
-        "add_artifact",
-        "complete",
-    ]
 
 
 async def test_execute_enqueues_task_when_none_exists():

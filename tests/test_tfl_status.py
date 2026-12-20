@@ -303,8 +303,8 @@ def test_fetch_journey_quotes_hostile_ids(monkeypatch):
     monkeypatch.setattr(
         tfl_status, "make_tfl_request", lambda url: seen_urls.append(url) or {}
     )
-    tfl_status.fetch_journey("a/../b?x#y", "940GZZLUKSX")
-    assert "/JourneyResults/a%2F..%2Fb%3Fx%23y/to/940GZZLUKSX" in seen_urls[0]
+    tfl_status.fetch_journey(HOSTILE, HOSTILE)
+    assert f"/JourneyResults/{HOSTILE_QUOTED}/to/{HOSTILE_QUOTED}?" in seen_urls[0]
 
 
 def test_fetch_journey_keeps_lat_lon_commas_in_path(monkeypatch):
@@ -408,3 +408,15 @@ def test_fetch_arrivals_quotes_a_hub_id_and_its_children(monkeypatch):
         "https://api.tfl.gov.uk/StopPoint/HUB%2F..%2Fx",
         f"https://api.tfl.gov.uk/StopPoint/{HOSTILE_QUOTED}/Arrivals",
     ]
+
+
+def test_an_id_of_two_dots_sends_nothing(monkeypatch):
+    sent = []
+
+    def fake_get(url, **_):
+        sent.append(url)
+        raise requests.exceptions.ConnectionError
+
+    monkeypatch.setattr(tfl_status.requests, "get", fake_get)
+    assert tfl_status.fetch_arrivals("..") is None
+    assert sent == []

@@ -55,6 +55,9 @@ def make_tfl_request(url: str) -> Any:
     Returns the decoded JSON body (a list for the status endpoints, a dict for
     others), or None on any request failure.
     """
+    # requests resolves "." and "..", so such an id would call another endpoint.
+    if not {".", ".."}.isdisjoint(url.partition("?")[0].split("/")):
+        return None
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()

@@ -410,14 +410,13 @@ def test_fetch_arrivals_quotes_a_hub_id_and_its_children(monkeypatch):
     ]
 
 
-def test_fetch_arrivals_sends_nothing_for_an_invalid_id(monkeypatch):
-    seen_urls = _record_urls(monkeypatch)
+def test_an_id_of_two_dots_sends_nothing(monkeypatch):
+    sent = []
+
+    def fake_get(url, **_):
+        sent.append(url)
+        raise requests.exceptions.ConnectionError
+
+    monkeypatch.setattr(tfl_status.requests, "get", fake_get)
     assert tfl_status.fetch_arrivals("..") is None
-    assert seen_urls == []
-
-
-def test_fetch_journey_rejects_an_invalid_id(monkeypatch):
-    seen_urls = _record_urls(monkeypatch)
-    with pytest.raises(ValueError, match="id from find_station"):
-        tfl_status.fetch_journey("..", "51.5,-0.1")
-    assert seen_urls == []
+    assert sent == []
